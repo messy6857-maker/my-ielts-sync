@@ -35,7 +35,7 @@ sudo bash deploy/install.sh
 
 脚本会：装 Node 22 + Caddy → 部署到 /opt/my-ielts-sync → 注册 systemd 服务并启动 → 配置 Caddy 反向代理（默认域名 `api.messyey.com`，即当前线上地址；换服务器时用 `sudo DOMAIN=新域名 bash deploy/install.sh`，并同步修改前端的 `SYNC_API_BASE`），自动申请 HTTPS 证书。
 
-重跑安全（幂等）：脚本可重复执行，不会丢数据——数据目录 `data/`（含 `sync.db` 与 JWT 密钥）只 `mkdir -p` 不覆盖；重跑前先备份 VPS 现有 Caddyfile（`Caddyfile.bak-日期时间`），再覆盖；服务先 `enable --now` 再显式 `restart`（`enable --now` 对已运行服务是 no-op，不 restart 则旧代码继续跑）；最后做健康校验。健康校验默认查 `127.0.0.1:3001`（由 `/etc/my-ielts-sync.env` 提供给 systemd，与 Caddy 模板及健康检查共用同一端口）；若改过 service 的端口，跑脚本时用同一值传入，如 `PORT=3002 sudo -E bash deploy/install.sh`。
+重跑安全（幂等）：脚本可重复执行，不会丢数据——数据目录 `data/`（含 `sync.db` 与 JWT 密钥）只 `mkdir -p` 不覆盖；已有的 `/etc/caddy/Caddyfile` 不会被覆盖（线上同一个 Caddy 还托管主站等其他网站）：已包含该域名就保持不变，不包含就打印需要手动加入的配置段；只有没有 Caddyfile、或仍是安装包自带示例时才写入模板（写入前备份为 `Caddyfile.bak-日期时间`），确需覆盖用 `CADDY_OVERWRITE=1`；服务先 `enable --now` 再显式 `restart`（`enable --now` 对已运行服务是 no-op，不 restart 则旧代码继续跑）；最后做健康校验。健康校验默认查 `127.0.0.1:3001`（由 `/etc/my-ielts-sync.env` 提供给 systemd，与 Caddy 模板及健康检查共用同一端口）；若改过 service 的端口，跑脚本时用同一值传入，如 `PORT=3002 sudo -E bash deploy/install.sh`。
 
 健康检查：`curl -fsS --retry 10 --retry-delay 5 https://api.messyey.com/api/health`
 
