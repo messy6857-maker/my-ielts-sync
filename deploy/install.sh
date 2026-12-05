@@ -53,7 +53,7 @@ caddy version
 
 echo "==> 3/5 部署应用到 $APP_DIR"
 mkdir -p "$APP_DIR/data"
-cp "$SRC_DIR/server.js" "$SRC_DIR/sync-protocol.js" "$SRC_DIR/retention.js" "$SRC_DIR/stats-archive.js" "$SRC_DIR/package.json" "$SRC_DIR/package-lock.json" "$APP_DIR/"
+cp "$SRC_DIR/server.js" "$SRC_DIR/sync-protocol.js" "$SRC_DIR/retention.js" "$SRC_DIR/stats-archive.js" "$SRC_DIR/package.json" "$SRC_DIR/package-lock.json" "$SRC_DIR/backup.js" "$APP_DIR/"
 cd "$APP_DIR"
 # 仅安装纯 JS 依赖（无 native 模块）；如已有 node_modules 则先清理，避免残留 better-sqlite3
 rm -rf node_modules/better-sqlite3
@@ -95,6 +95,21 @@ systemctl is-active --quiet my-ielts-sync && echo "sync server 运行中" || { e
 HEALTH_PORT="$SYNC_PORT"
 curl -fsS "http://127.0.0.1:${HEALTH_PORT}/api/health" >/dev/null || { echo "sync server 健康检查失败"; journalctl -u my-ielts-sync --no-pager -n 20; exit 1; }
 echo "sync server 健康检查通过"
+
+echo "==> 4.5/5 配置每日自动备份（systemd 定时器，北京时间 03:30）"
+# 异地备份可选：在 /etc/my-ielts-sync.env 里设 BACKUP_RCLONE_REMOTE=远端:路径，并先 rclone config 好远端
+if grep -q '^[[:space:]]*BACKUP_RCLONE_REMOTE=.\+' /etc/my-ielts-sync.env && ! command -v rclone >/dev/null 2>&1; then
+  apt-get install -y -qq rclone
+fi
+cp "$SCRIPT_DIR/my-ielts-sync-backup.service" "$SCRIPT_DIR/my-ielts-sync-backup.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now my-ielts-sync-backup.timer
+# 部署后立刻备份一次：既验证备份链路，也让 /api/health 马上带出备份时间
+if systemctl start my-ielts-sync-backup.service; then
+  journalctl -u my-ielts-sync-backup --no-pager -n 1 -o cat
+else
+  echo "警告：首次备份失败（服务本身正常），请查看 journalctl -u my-ielts-sync-backup"
+fi
 
 echo "==> 5/5 配置 Caddy 反向代理 + 自动 HTTPS"
 # 先备份 VPS 现有 Caddyfile 再覆盖，避免抹掉仓库版之外的本地定制
