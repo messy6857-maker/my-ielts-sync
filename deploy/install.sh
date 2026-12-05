@@ -2,7 +2,7 @@
 # my-ielts sync server 一键部署（Debian 12）
 # 用法：把 my-ielts-sync 目录传到 VPS 后，执行 sudo bash deploy/install.sh
 # 域名默认是当前线上地址（前端 src/sync-config.ts 的 SYNC_API_BASE），换服务器时用
-#   sudo DOMAIN=新IP横线写法.sslip.io bash deploy/install.sh
+#   sudo DOMAIN=新域名 bash deploy/install.sh（域名需先解析到新服务器 IP）
 # 并同步修改前端的 SYNC_API_BASE。
 set -euo pipefail
 
@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(dirname "$SCRIPT_DIR")"
 SYNC_PORT="${PORT:-3001}"
 [[ "$SYNC_PORT" =~ ^[0-9]+$ ]] && (( SYNC_PORT >= 1 && SYNC_PORT <= 65535 )) || { echo "PORT 必须为 1–65535"; exit 1; }
-SYNC_DOMAIN="${DOMAIN:-38-64-63-20.sslip.io}"
+SYNC_DOMAIN="${DOMAIN:-api.messyey.com}"
 [[ "$SYNC_DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { echo "DOMAIN 不合法：$SYNC_DOMAIN"; exit 1; }
 echo "==> 部署域名：$SYNC_DOMAIN（端口 $SYNC_PORT）"
 

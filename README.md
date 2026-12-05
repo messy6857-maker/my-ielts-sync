@@ -33,15 +33,15 @@ PORT=3001 node --experimental-sqlite server.js
 sudo bash deploy/install.sh
 ```
 
-脚本会：装 Node 22 + Caddy → 部署到 /opt/my-ielts-sync → 注册 systemd 服务并启动 → 配置 Caddy 反向代理（默认域名 `38-64-63-20.sslip.io`，即当前线上地址；换服务器时用 `sudo DOMAIN=新域名 bash deploy/install.sh`，并同步修改前端的 `SYNC_API_BASE`），自动申请 HTTPS 证书。
+脚本会：装 Node 22 + Caddy → 部署到 /opt/my-ielts-sync → 注册 systemd 服务并启动 → 配置 Caddy 反向代理（默认域名 `api.messyey.com`，即当前线上地址；换服务器时用 `sudo DOMAIN=新域名 bash deploy/install.sh`，并同步修改前端的 `SYNC_API_BASE`），自动申请 HTTPS 证书。
 
 重跑安全（幂等）：脚本可重复执行，不会丢数据——数据目录 `data/`（含 `sync.db` 与 JWT 密钥）只 `mkdir -p` 不覆盖；重跑前先备份 VPS 现有 Caddyfile（`Caddyfile.bak-日期时间`），再覆盖；服务先 `enable --now` 再显式 `restart`（`enable --now` 对已运行服务是 no-op，不 restart 则旧代码继续跑）；最后做健康校验。健康校验默认查 `127.0.0.1:3001`（由 `/etc/my-ielts-sync.env` 提供给 systemd，与 Caddy 模板及健康检查共用同一端口）；若改过 service 的端口，跑脚本时用同一值传入，如 `PORT=3002 sudo -E bash deploy/install.sh`。
 
-健康检查：`curl -fsS --retry 10 --retry-delay 5 https://38-64-63-20.sslip.io/api/health`
+健康检查：`curl -fsS --retry 10 --retry-delay 5 https://api.messyey.com/api/health`
 
 ## 前端对接
 
-前端 `src/sync-config.ts` 中的 `SYNC_API_BASE` 指向 `https://38-64-63-20.sslip.io/api` 即开启云同步；留空则回退到纯本地模式。
+前端 `src/sync-config.ts` 中的 `SYNC_API_BASE` 指向 `https://api.messyey.com/api` 即开启云同步；留空则回退到纯本地模式。
 
 ## 同步协议 2 升级
 
