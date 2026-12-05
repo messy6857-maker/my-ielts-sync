@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>网站错误记录</title>
+<style>
+  :root { color-scheme: light dark; --b: #8884; --muted: #888; }
+  body { font: 14px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 980px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  input[type=password] { padding: 6px 8px; min-width: 220px; }
+  button { padding: 6px 12px; cursor: pointer; }
+  .summary { color: var(--muted); margin-bottom: 12px; }
+  .card { border: 1px solid var(--b); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .card.resolved { opacity: .55; }
+  .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .tag { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: #8882; }
+  .tag.server { background: #e5484d33; }
+  .tag.request { background: #f5a52433; }
+  .msg { font-weight: 600; word-break: break-word; flex: 1; min-width: 200px; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 4px; word-break: break-all; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #8881; padding: 8px; border-radius: 6px; max-height: 260px; overflow: auto; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>网站错误记录</h1>
+<div class="bar">
+  <input id="token" type="password" placeholder="口令（服务器上的 ADMIN_TOKEN 或 CRON_TOKEN）" autocomplete="current-password">
+  <button id="load">查看</button>
+  <label><input id="all" type="checkbox"> 包括已处理</label>
+  <button id="resolveAll" hidden>全部标为已处理</button>
+</div>
+<div id="summary" class="summary"></div>
+<div id="list"></div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const KEY = "ielts-admin-token";
+  $("token").value = localStorage.getItem(KEY) || "";
+  const typeName = { error: "脚本错误", promise: "未处理的 Promise", vue: "页面组件", resource: "资源加载失败", request: "请求失败", server: "服务端" };
+  const fmt = (ms) => new Date(ms).toLocaleString("zh-CN", { hour12: false });
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  async function api(path, opts = {}) {
+    const token = $("token").value.trim();
+    localStorage.setItem(KEY, token);
+    const res = await fetch(path, { ...opts, headers: { "X-Admin-Token": token, "Content-Type": "application/json", ...(opts.headers || {}) } });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(res.status === 401 ? "口令不对" : json.message || "HTTP " + res.status);
+    return json;
+  }
+  async function load() {
+    $("list").innerHTML = '<div class="empty">加载中…</div>';
+    try {
+      const data = await api("errors.json" + ($("all").checked ? "?all=1" : ""));
+      const s = data.summary;
+      $("summary").textContent = `未处理 ${s.open} 种 · 最近 24 小时新出现 ${s.new24h} 种、仍在出现 ${s.active24h} 种` + (s.lastSeen ? ` · 最近一次 ${fmt(Date.parse(s.lastSeen))}` : "");
+      $("resolveAll").hidden = !s.open;
+      if (!data.errors.length) { $("list").innerHTML = '<div class="empty">没有未处理的错误 🎉</div>'; return; }
+      $("list").innerHTML = data.errors.map((e) => `
+        <div class="card ${e.resolved_at ? "resolved" : ""}">
+          <div class="head">
+            <span class="tag ${e.type}">${esc(typeName[e.type] || e.type)}</span>
+            <span class="msg">${esc(e.message)}</span>
+            <span>×${e.count}</span>
+            ${e.resolved_at ? "" : `<button data-fp="${esc(e.fingerprint)}">已处理</button>`}
+          </div>
+          <div class="meta">页面 ${esc(e.page || "-")} · 首次 ${fmt(e.first_seen)} · 最近 ${fmt(e.last_seen)}${e.release ? " · 版本 " + esc(e.release) : ""}${e.source ? " · 来源 " + esc(e.source) : ""}</div>
+          ${e.ua ? `<div class="meta">${esc(e.ua)}</div>` : ""}
+          ${e.stack ? `<details><summary>调用栈</summary><pre>${esc(e.stack)}</pre></details>` : ""}
+        </div>`).join("");
+    } catch (err) {
+      $("summary").textContent = "";
+      $("list").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  }
+  async function resolve(fp) {
+    try { await api("errors/resolve", { method: "POST", body: JSON.stringify({ fingerprint: fp }) }); load(); }
+    catch (err) { alert(err.message); }
+  }
+  $("load").onclick = load;
+  $("all").onchange = load;
+  $("token").onkeydown = (e) => { if (e.key === "Enter") load(); };
+  $("resolveAll").onclick = () => { if (confirm("把所有未处理的错误标为已处理？以后再出现会重新列出来。")) resolve("*"); };
+  $("list").onclick = (e) => { const fp = e.target.dataset?.fp; if (fp) resolve(fp); };
+  if ($("token").value) load();
+</script>
+</body>
+</html>

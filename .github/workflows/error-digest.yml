@@ -1,0 +1,33 @@
+name: Daily website error check
+# 每天北京时间 9 点检查一次：过去 24 小时里还有“未处理”的网站错误在出现，本工作流就失败，
+# GitHub 会按 Actions 通知设置（默认：失败时发邮件）提醒仓库主人，每天最多一封。
+# 只读取 /api/health 里的错误计数，不需要口令；错误详情去查看页看。
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  HEALTH_URL: https://api.messyey.com/api/health
+  VIEWER_URL: https://api.messyey.com/api/admin/errors
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check error counts
+        run: |
+          body=$(curl -fsS --max-time 15 --retry 3 --retry-delay 20 --retry-all-errors "$HEALTH_URL") || {
+            echo "::warning::同步服务不可达（宕机提醒由 Uptime 工作流负责）"; exit 0; }
+          if ! echo "$body" | jq -e '.errors | type == "object"' >/dev/null; then
+            echo "服务器还没部署错误记录功能，跳过"; exit 0
+          fi
+          echo "$body" | jq '.errors'
+          active=$(echo "$body" | jq -r '.errors.active24h')
+          new=$(echo "$body" | jq -r '.errors.new24h')
+          if [ "$active" -gt 0 ]; then
+            echo "::error::过去 24 小时有 ${active} 种未处理的网站错误在出现（其中 ${new} 种是新出现的）。查看：$VIEWER_URL"
+            exit 1
+          fi
+          echo "过去 24 小时没有未处理的网站错误"

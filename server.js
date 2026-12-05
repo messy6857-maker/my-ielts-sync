@@ -15,6 +15,7 @@ const cors = require("cors");
 const rateLimit = require("express-rate-limit");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const { openErrorLog } = require("./error-log");
 const {
   protocolVersion,
   mergeData,
@@ -25,6 +26,8 @@ const {
 const PORT = Number(process.env.PORT || 3001);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const CRON_TOKEN = process.env.CRON_TOKEN || "";
+// 查看网站错误记录用的口令；没单独设置时沿用 CRON_TOKEN
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || CRON_TOKEN;
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // JWT 密钥：环境变量优先，否则生成并落盘
@@ -90,6 +93,14 @@ function cronAuthorized(req) {
   if (!CRON_TOKEN || typeof given !== "string") return false;
   const digest = (value) => crypto.createHash("sha256").update(value).digest();
   return crypto.timingSafeEqual(digest(given), digest(CRON_TOKEN));
+}
+
+const errorLog = openErrorLog(DATA_DIR);
+function adminAuthorized(req) {
+  const given = req.headers["x-admin-token"];
+  if (!ADMIN_TOKEN || typeof given !== "string") return false;
+  const digest = (value) => crypto.createHash("sha256").update(value).digest();
+  return crypto.timingSafeEqual(digest(given), digest(ADMIN_TOKEN));
 }
 
 const app = express();
@@ -283,7 +294,64 @@ app.get("/api/health", (req, res) => {
     console.error("health: database check failed:", e.message);
     return res.status(503).json({ ok: false, db: false, ts: Date.now(), backup });
   }
-  res.json({ ok: true, db: true, ts: Date.now(), backup });
+  res.json({ ok: true, db: true, ts: Date.now(), backup, errors: errorSummary() });
+});
+function errorSummary() {
+  try {
+    return errorLog.summary();
+  } catch (e) {
+    console.error("health: error log summary failed:", e.message);
+    return null;
+  }
+}
+
+// 前端错误上报：不需要登录（登录前也可能出错），按 IP 限流；只存错误本身，不存 IP 和账号。
+// navigator.sendBeacon 只能发 text/plain，所以这里两种格式都收。
+const clientErrorLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.CLIENT_ERROR_RATE_LIMIT_MAX || 60),
+  handler: (req, res) => res.status(429).json({ ok: false, message: "too many reports" }),
+});
+app.post(
+  "/api/client-errors",
+  clientErrorLimiter,
+  express.text({ type: "text/plain", limit: "64kb" }),
+  (req, res) => {
+    let body = req.body;
+    if (typeof body === "string") {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        return res.status(400).json({ ok: false, message: "bad json" });
+      }
+    }
+    const accepted = errorLog.recordBatch(body?.events);
+    res.json({ ok: true, accepted });
+  },
+);
+
+// 错误记录查看页（页面本身不含数据，打开后输入口令再拉取）
+app.get("/api/admin/errors", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex");
+  res.sendFile(path.join(__dirname, "admin-errors.html"));
+});
+app.get("/api/admin/errors.json", (req, res) => {
+  if (!adminAuthorized(req))
+    return res.status(401).json({ ok: false, message: "unauthorized" });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    ok: true,
+    summary: errorLog.summary(),
+    errors: errorLog.list({ includeResolved: req.query.all === "1", limit: req.query.limit }),
+  });
+});
+app.post("/api/admin/errors/resolve", (req, res) => {
+  if (!adminAuthorized(req))
+    return res.status(401).json({ ok: false, message: "unauthorized" });
+  const fp = String(req.body?.fingerprint || "");
+  if (!fp) return res.status(400).json({ ok: false, message: "fingerprint required" });
+  res.json({ ok: true, changed: errorLog.resolve(fp) });
 });
 
 app.post("/api/register", authLimiter, async (req, res) => {
@@ -827,6 +895,7 @@ app.use((error, req, res, next) => {
       ? error.status
       : 500;
   console.error("Request failed:", req.requestId, error.stack || error.message);
+  if (status === 500) errorLog.recordServerError(error, `${req.method} ${req.path}`);
   res.status(status).json({
     ok: false,
     message:
@@ -841,4 +910,4 @@ if (require.main === module) {
     console.log(`my-ielts sync server listening on 127.0.0.1:${PORT}`),
   );
 }
-module.exports = { app, db, normalizeAiHost, isPrivateOrReservedIp };
+module.exports = { app, db, errorLog, normalizeAiHost, isPrivateOrReservedIp };
