@@ -1,0 +1,15 @@
+[Unit]
+Description=my-ielts sync 数据库备份
+After=my-ielts-sync.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/my-ielts-sync
+EnvironmentFile=-/etc/my-ielts-sync.env
+Environment=DATA_DIR=/opt/my-ielts-sync/data
+# 备份失败时 exit 1，会记入 journalctl -u my-ielts-sync-backup；
+# 同时 /api/health 的 backup.ageHours 会变大，外部监控（.github/workflows/uptime.yml）据此报警
+ExecStart=/usr/bin/node --experimental-sqlite /opt/my-ielts-sync/backup.js
+Nice=10
+IOSchedulingClass=idle

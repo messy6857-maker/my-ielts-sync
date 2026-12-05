@@ -264,7 +264,27 @@ function expandIPv6(v) {
     : nums;
 }
 
-app.get("/api/health", (req, res) => res.json({ ok: true, ts: Date.now() }));
+// 健康检查：确认数据库可读；并带出最近一次备份距今的小时数（外部监控据此报警）
+const LAST_BACKUP_FILE = path.join(DATA_DIR, ".last-backup");
+function lastBackupInfo() {
+  try {
+    const at = Date.parse(JSON.parse(fs.readFileSync(LAST_BACKUP_FILE, "utf8")).at);
+    if (!Number.isFinite(at)) return null;
+    return { at: new Date(at).toISOString(), ageHours: Math.round(((Date.now() - at) / 3600000) * 10) / 10 };
+  } catch {
+    return null;
+  }
+}
+app.get("/api/health", (req, res) => {
+  const backup = lastBackupInfo();
+  try {
+    db.prepare("SELECT 1").get();
+  } catch (e) {
+    console.error("health: database check failed:", e.message);
+    return res.status(503).json({ ok: false, db: false, ts: Date.now(), backup });
+  }
+  res.json({ ok: true, db: true, ts: Date.now(), backup });
+});
 
 app.post("/api/register", authLimiter, async (req, res) => {
   const username = String(req.body?.username || "").trim();

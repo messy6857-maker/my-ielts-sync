@@ -1,0 +1,12 @@
+[Unit]
+Description=每天备份 my-ielts sync 数据库
+
+[Timer]
+# 19:30 UTC = 北京时间 03:30，用户最少的时段
+OnCalendar=*-*-* 19:30:00 UTC
+RandomizedDelaySec=10min
+# 服务器关机错过了时间，开机后补跑
+Persistent=true
+
+[Install]
+WantedBy=timers.target

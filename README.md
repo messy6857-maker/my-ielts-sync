@@ -39,6 +39,54 @@ sudo bash deploy/install.sh
 
 健康检查：`curl -fsS --retry 10 --retry-delay 5 https://api.messyey.com/api/health`
 
+## 数据备份与宕机提醒
+
+### 每日自动备份
+
+`install.sh` 会装好 systemd 定时器 `my-ielts-sync-backup.timer`，每天北京时间 03:30（19:30 UTC）运行 `backup.js`，部署完成时也会立刻备份一次。
+
+- 用 SQLite `VACUUM INTO` 在服务运行中生成一致性快照（不停服），做 `integrity_check` 后 gzip 存到 `/var/backups/my-ielts-sync/daily/`（目录 700、文件 600）。
+- 默认保留最近 14 份日备份；每周日另存一份到 `weekly/`，保留 8 份（约两个月）。可用 `BACKUP_KEEP_DAILY` / `BACKUP_KEEP_WEEKLY` 调整。
+- 关机错过时间会在开机后补跑（`Persistent=true`）。
+- 只备份 `sync.db`。JWT 密钥 `data/.jwt_secret` 不进备份：换服务器丢了它，大家重新登录一次即可，学习数据不受影响。
+
+常用命令：
+
+```bash
+systemctl list-timers my-ielts-sync-backup.timer   # 下次运行时间
+sudo systemctl start my-ielts-sync-backup.service  # 手动备份一次
+journalctl -u my-ielts-sync-backup -n 20           # 备份日志
+ls -lh /var/backups/my-ielts-sync/daily/
+```
+
+### 异地备份（可选，推荐）
+
+本机备份防误删、防数据损坏，但防不了整台 VPS 丢失。在 `/etc/my-ielts-sync.env` 里加一行，下次运行起备份会额外用 [rclone](https://rclone.org/) 复制一份到异地，异地默认保留 60 天（`BACKUP_REMOTE_MAX_AGE`）：
+
+```bash
+sudo apt-get install -y rclone && sudo rclone config        # 配好远端，比如 Cloudflare R2、Backblaze B2、S3
+echo 'BACKUP_RCLONE_REMOTE=远端名:桶名/my-ielts-sync' | sudo tee -a /etc/my-ielts-sync.env
+sudo systemctl start my-ielts-sync-backup.service           # 立刻试一次
+```
+
+数据库里有账号的 bcrypt 密码哈希和全部学习记录，建议用 rclone 的 `crypt` 远端加密后再存到云上。异地复制失败时整次备份算失败（日志可查，健康检查里的备份时间不会更新，会触发下面的提醒）。
+
+也可以不用云存储，在自己电脑上定期拉：`scp root@服务器:/var/backups/my-ielts-sync/daily/sync-*.db.gz ./`。
+
+### 从备份恢复
+
+```bash
+sudo bash deploy/restore.sh /var/backups/my-ielts-sync/daily/sync-2026-12-05_193000Z.db.gz
+```
+
+脚本先校验备份，再停服务，把当前数据库挪到 `data/sync.db.before-restore-时间/`（不删除），写入备份后启动并做健康检查；失败会放回原数据库。恢复后各设备下次同步会按条目合并，设备上更新的记录会重新上传。
+
+### 宕机与备份提醒
+
+- `GET /api/health` 会真正查一次数据库（失败返回 503），并带出 `backup: { at, ageHours }`（从未备份成功时为 `null`）。
+- `.github/workflows/uptime.yml` 每 10 分钟从 GitHub 访问线上健康检查。服务不可达、数据库不可读、或最近备份超过 30 小时，这次运行就会失败，GitHub 按账号的 Actions 通知设置（默认失败发邮件）提醒仓库主人。可在 Actions 页面手动 Run workflow 测试。GitHub 定时任务可能晚几分钟；公开仓库 60 天无提交会自动暂停定时任务，到时在 Actions 页面点 Enable 恢复。
+- 想要更及时的提醒（手机推送、微信等），可以另外在 UptimeRobot 之类的服务里监控同一个地址；想单独盯备份，可以把 healthchecks.io 之类的心跳地址填到 `BACKUP_PING_URL`，备份成功会访问它，失败会访问 `地址/fail`。
+
 ## 前端对接
 
 前端 `src/sync-config.ts` 中的 `SYNC_API_BASE` 指向 `https://api.messyey.com/api` 即开启云同步；留空则回退到纯本地模式。
@@ -75,7 +123,7 @@ sudo bash deploy/install.sh
 
 `deletion_archive_v3` 将非日期条目的完整删除信封折叠为按键保存的精确失效版本，避免旧数据复活；索引必须先写成功，再移除原信封。日期过期或已有安全历史水位覆盖的索引可以回收。没有设备确认/过期设备拒绝策略时，不能安全地宣称全部删除身份元数据永久有界，必要的精确索引仍保留；本次不会用盲目 TTL 换取数据复活风险。
 
-安装仍复制上述六个运行文件，无新增第七个运行文件；删除索引实现与历史回收同在 retention.js。Caddy 重载失败时恢复原配置；此前无配置则移除本次新增文件，二次重载失败单独报错；最终 HTTPS 校验不再使用 `-k`。
+安装仍复制上述六个运行文件（另加备份脚本 backup.js，不被 server.js 引用）；删除索引实现与历史回收同在 retention.js。Caddy 重载失败时恢复原配置；此前无配置则移除本次新增文件，二次重载失败单独报错；最终 HTTPS 校验不再使用 `-k`。
 
 ### 听写进度与新版写作评分
 
