@@ -112,7 +112,23 @@ else
 fi
 
 echo "==> 5/5 配置 Caddy 反向代理 + 自动 HTTPS"
-# 先备份 VPS 现有 Caddyfile 再覆盖，避免抹掉仓库版之外的本地定制
+# 线上同一个 Caddy 还托管主站等其他网站：已有 Caddyfile 一律不覆盖，
+# 只在没有配置（或仍是 Caddy 安装包自带的示例配置）时写入模板；强制覆盖用 CADDY_OVERWRITE=1
+caddy_serves_domain() { # $1=Caddyfile $2=域名：该域名是否已作为站点地址出现（忽略注释）
+  local d="${2//./\\.}"
+  sed 's/#.*//' "$1" | grep -Eq "(^|[[:space:],])(https?://)?${d}(:[0-9]+)?([[:space:],{]|$)"
+}
+CADDY_WRITE=0
+if [ ! -s /etc/caddy/Caddyfile ] || [ "${CADDY_OVERWRITE:-0}" = 1 ] \
+  || grep -q "The Caddyfile is an easy way to configure" /etc/caddy/Caddyfile; then
+  CADDY_WRITE=1
+elif caddy_serves_domain /etc/caddy/Caddyfile "$SYNC_DOMAIN"; then
+  echo "现有 Caddyfile 已包含 $SYNC_DOMAIN，保持不变"
+else
+  echo "现有 Caddyfile 不含 $SYNC_DOMAIN，未做修改。请把下面这段加进 /etc/caddy/Caddyfile 后执行 systemctl reload caddy："
+  cat "$CADDY_CANDIDATE"
+fi
+if [ "$CADDY_WRITE" = 1 ]; then
 CADDY_BACKUP="/etc/caddy/Caddyfile.bak-$(date +%F-%H%M%S)"
 if [ -f /etc/caddy/Caddyfile ]; then cp /etc/caddy/Caddyfile "$CADDY_BACKUP"; fi
 cp "$CADDY_CANDIDATE" /etc/caddy/Caddyfile
@@ -133,6 +149,7 @@ if ! systemctl reload caddy; then
     echo "此前无 Caddyfile，已移除本次新增配置；请检查现有 Caddy 运行状态"
   fi
   echo "Caddy 重载失败，已尝试恢复原配置"; exit 1
+fi
 fi
 sleep 3
 
