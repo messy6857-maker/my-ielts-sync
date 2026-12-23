@@ -1,9 +1,9 @@
 [Unit]
-Description=每 2 分钟检查 my-ielts sync 是否有新版本
+Description=每 30 分钟检查 my-ielts sync 是否有新版本
 
 [Timer]
 OnBootSec=1min
-OnUnitInactiveSec=2min
+OnUnitInactiveSec=30min
 
 [Install]
 WantedBy=timers.target

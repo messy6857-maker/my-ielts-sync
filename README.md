@@ -41,7 +41,7 @@ sudo bash deploy/install.sh
 
 ## 自动更新
 
-合并到 `main` 并且测试通过后，服务器会在几分钟内自动更新 `/opt/my-ielts-sync` 并重启服务。服务器每 2 分钟主动到 GitHub 检查一次，GitHub 上不保存任何服务器密钥。
+合并到 `main` 并且测试通过后，服务器会在约半小时内自动更新 `/opt/my-ielts-sync` 并重启服务。服务器每 30 分钟主动到 GitHub 检查一次，GitHub 上不保存任何服务器密钥。
 
 在服务器上以 root 开启一次即可（不会改 Caddy 和现有服务配置）：
 
@@ -52,6 +52,7 @@ D=$(mktemp -d) && git clone -q --depth 1 https://github.com/messy6857-maker/my-i
 - 新版本先用临时空数据库试启动，通过后才替换；替换后不正常就换回旧版本，该提交不再重试。
 - 更新的是根目录的 `*.js`、`*.html`、`package*.json` 和依赖。根目录以外的运行时文件、`deploy/` 里的脚本和 systemd 配置不会自动更新，改了要在服务器上手动处理。
 - `/api/health` 的 `version` 是正在运行的提交号，GitHub 的 `deployed` 任务据此确认已上线。
+- 不想等：`systemctl start my-ielts-sync-deploy` 立刻检查一次。
 - 日志：`journalctl -u my-ielts-sync-deploy -n 40`。关闭：`systemctl disable --now my-ielts-sync-deploy.timer`。
 
 ## 数据备份与宕机提醒

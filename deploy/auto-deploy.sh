@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# my-ielts sync 自动更新：由 my-ielts-sync-deploy.timer 每 2 分钟运行一次。
+# my-ielts sync 自动更新：由 my-ielts-sync-deploy.timer 每 30 分钟运行一次。
 # main 有新提交、且 GitHub 上该提交的测试已通过时，才更新 /opt/my-ielts-sync 并重启服务；
 # 新版本没有正常启动就换回旧版本。不碰 data/、Caddy、systemd 配置和 /etc/my-ielts-sync.env。
 #
