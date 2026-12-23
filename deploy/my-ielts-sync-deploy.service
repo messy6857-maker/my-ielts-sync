@@ -1,0 +1,23 @@
+[Unit]
+Description=my-ielts sync 自动更新
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/my-ielts-sync-deploy
+TimeoutStartSec=15min
+Nice=5
+# 整个系统只读，只有程序目录和更新器自己的状态目录可写；用户数据和密钥连读都不行
+ProtectSystem=strict
+ReadWritePaths=/opt/my-ielts-sync
+InaccessiblePaths=-/opt/my-ielts-sync/data -/etc/my-ielts-sync.env -/var/backups/my-ielts-sync
+StateDirectory=my-ielts-sync-deploy
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETUID CAP_SETGID CAP_KILL

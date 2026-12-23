@@ -288,6 +288,14 @@ function lastBackupInfo() {
     return null;
   }
 }
+// 自动更新（deploy/auto-deploy.sh）写入的提交号；手动部署或本地运行时没有这个文件
+const VERSION = (() => {
+  try {
+    return fs.readFileSync(path.join(__dirname, "REVISION"), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+})();
 app.get("/api/health", (req, res) => {
   const backup = lastBackupInfo();
   try {
@@ -296,7 +304,7 @@ app.get("/api/health", (req, res) => {
     console.error("health: database check failed:", e.message);
     return res.status(503).json({ ok: false, db: false, ts: Date.now(), backup });
   }
-  res.json({ ok: true, db: true, ts: Date.now(), backup, errors: errorSummary() });
+  res.json({ ok: true, db: true, ts: Date.now(), version: VERSION, backup, errors: errorSummary() });
 });
 function errorSummary() {
   try {
