@@ -4,6 +4,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -19,3 +20,25 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm test
+  # 服务器自己拉取更新（deploy/auto-deploy.sh，每 2 分钟检查一次），这里只确认新版本真的上线了
+  deployed:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HEALTH_URL: https://api.messyey.com/api/health
+    steps:
+      - name: Wait for the server to run this commit
+        run: |
+          for attempt in $(seq 1 40); do
+            version=$(curl -fsS --max-time 10 "$HEALTH_URL" | jq -r 'if has("version") then .version // "none" else "unsupported" end') || version=unreachable
+            echo "第 $attempt 次：$version"
+            [ "$version" != "$GITHUB_SHA" ] || { echo "已上线"; exit 0; }
+            if [ "$version" = unsupported ]; then
+              echo "::warning::服务器还没有开启自动更新（deploy/setup-auto-deploy.sh），本次没有上线"; exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::10 分钟内没有上线。服务器上查看：journalctl -u my-ielts-sync-deploy -n 40"
+          exit 1
