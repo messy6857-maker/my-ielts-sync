@@ -104,3 +104,20 @@ test('server-side 500s are recorded as server errors', () => {
   assert.equal(row.message, 'db exploded')
   assert.equal(row.page, 'GET /api/sync')
 })
+
+test('rejects compressed request bodies (the site never sends them)', async () => {
+  const zlib = require('node:zlib')
+  const body = zlib.gzipSync(JSON.stringify({ events: [{ type: 'error', message: 'zipped' }] }))
+  const r = await fetch(base + '/api/client-errors', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain', 'Content-Encoding': 'gzip' },
+    body,
+  })
+  assert.equal(r.status, 415)
+  const j = await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
+    body: zlib.gzipSync(JSON.stringify({ username: 'a', password: 'b' })),
+  })
+  assert.equal(j.status, 415)
+})

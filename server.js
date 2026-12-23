@@ -108,7 +108,9 @@ const app = express();
 // 登录限流会变成全站共享一个桶（任一来源打满即锁住所有人登录）。
 app.set("trust proxy", 1);
 app.use(cors()); // 前端在 GitHub Pages，允许跨域
-app.use(express.json({ limit: "5mb" })); // Per-request cap; clients upload bounded batches.
+// inflate:false：前端从不发压缩的请求体；拒收 gzip/deflate 请求体，避免“压缩炸弹”和
+// body-parser 解压相关的拒绝服务漏洞（GHSA-27r3-jxmh-p828）
+app.use(express.json({ limit: "5mb", inflate: false })); // Per-request cap; clients upload bounded batches.
 // 请求 id：只进服务端日志（排障用），不改客户端响应文案。
 app.use((req, _res, next) => {
   req.requestId = crypto.randomUUID();
@@ -315,7 +317,7 @@ const clientErrorLimiter = rateLimit({
 app.post(
   "/api/client-errors",
   clientErrorLimiter,
-  express.text({ type: "text/plain", limit: "64kb" }),
+  express.text({ type: "text/plain", limit: "64kb", inflate: false }),
   (req, res) => {
     let body = req.body;
     if (typeof body === "string") {
