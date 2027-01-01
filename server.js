@@ -9,6 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const dns = require("dns");
+const zlib = require("zlib");
 const { DatabaseSync } = require("node:sqlite");
 const express = require("express");
 const cors = require("cors");
@@ -111,6 +112,27 @@ app.use(cors()); // 前端在 GitHub Pages，允许跨域
 // inflate:false：前端从不发压缩的请求体；拒收 gzip/deflate 请求体，避免“压缩炸弹”和
 // body-parser 解压相关的拒绝服务漏洞（GHSA-27r3-jxmh-p828）
 app.use(express.json({ limit: "5mb", inflate: false })); // Per-request cap; clients upload bounded batches.
+// 压缩较大的 JSON 响应：同步数据大多是重复的键名，压缩后只剩一小部分，手机网络下登录快很多。
+// Caddy 没有给 API 开压缩，所以在这里做；很小的响应压缩没有意义，原样返回。
+const GZIP_MIN_BYTES = 1024;
+app.use((req, res, next) => {
+  if (!req.acceptsEncodings("gzip")) return next();
+  const plainJson = res.json.bind(res);
+  res.json = (body) => {
+    const text = Buffer.from(JSON.stringify(body) ?? "");
+    if (text.length < GZIP_MIN_BYTES) return plainJson(body);
+    zlib.gzip(text, { level: 5 }, (error, packed) => {
+      if (res.headersSent || res.destroyed) return;
+      if (error) return plainJson(body);
+      res.vary("Accept-Encoding");
+      res.set("Content-Type", "application/json; charset=utf-8");
+      res.set("Content-Encoding", "gzip");
+      res.send(packed);
+    });
+    return res;
+  };
+  next();
+});
 // 请求 id：只进服务端日志（排障用），不改客户端响应文案。
 app.use((req, _res, next) => {
   req.requestId = crypto.randomUUID();
